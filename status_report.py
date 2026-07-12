@@ -112,45 +112,12 @@ class StatusTimeSelectView(discord.ui.View):
         await interaction.response.send_modal(StatusManualTimeModal(self.bot, self.s_type, self.kind, self.server))
 
 
-class StatusServerNumberSelectView(discord.ui.View):
-    def __init__(self, bot: commands.Bot, s_type, kind, region):
-        super().__init__(timeout=120)
-        self.bot, self.s_type, self.kind, self.region = bot, s_type, kind, region
-        numbers = STATUS_SERVER_NUMBERS.get(region, ["1", "2", "3"])
-        for num in numbers:
-            btn = discord.ui.Button(label=f"{region}{num}", style=discord.ButtonStyle.primary)
-            btn.callback = self._make_callback(f"{region}{num}")
-            self.add_item(btn)
-
-    def _make_callback(self, server):
-        async def callback(interaction: discord.Interaction):
-            s_title = STATUS_TITLES[self.s_type]
-            embed = discord.Embed(title=f"{s_title} 제보", description=f"**종류:** {self.kind}\n**서버:** {server}\n\n남은 시간을 선택해주세요.", color=0x2b2d31)
-            await interaction.response.edit_message(embed=embed, view=StatusTimeSelectView(self.bot, self.s_type, self.kind, server))
-        return callback
-
-
-class StatusServerSelectView(discord.ui.View):
-    def __init__(self, bot: commands.Bot, s_type, kind):
-        super().__init__(timeout=120)
-        self.bot, self.s_type, self.kind = bot, s_type, kind
-        for region in STATUS_SERVER_REGIONS:
-            btn = discord.ui.Button(label=region, style=discord.ButtonStyle.primary)
-            btn.callback = self._make_callback(region)
-            self.add_item(btn)
-
-    def _make_callback(self, region):
-        async def callback(interaction: discord.Interaction):
-            s_title = STATUS_TITLES[self.s_type]
-            embed = discord.Embed(title=f"{s_title} 제보", description=f"**종류:** {self.kind}\n**지역:** {region}\n\n서버 번호를 선택해주세요.", color=0x2b2d31)
-            await interaction.response.edit_message(embed=embed, view=StatusServerNumberSelectView(self.bot, self.s_type, self.kind, region))
-        return callback
-
-
 class StatusKindSelectView(discord.ui.View):
-    def __init__(self, bot: commands.Bot, s_type):
+    """2단계(축복) 또는 1단계(에다니아): 축복/에다니아 종류를 선택. server는 축복일 때만 이미 정해져 넘어옵니다."""
+
+    def __init__(self, bot: commands.Bot, s_type, server="통합"):
         super().__init__(timeout=120)
-        self.bot, self.s_type = bot, s_type
+        self.bot, self.s_type, self.server = bot, s_type, server
         for kind in STATUS_KIND_OPTIONS[s_type]:
             btn = discord.ui.Button(label=kind, style=discord.ButtonStyle.primary)
             btn.callback = self._make_callback(kind)
@@ -159,13 +126,56 @@ class StatusKindSelectView(discord.ui.View):
     def _make_callback(self, kind):
         async def callback(interaction: discord.Interaction):
             s_title = STATUS_TITLES[self.s_type]
-            if self.s_type == "edana":
-                # 에다니아는 채널 통합 → 서버 선택 없이 바로 시간 선택
-                embed = discord.Embed(title=f"{s_title} 제보", description=f"**종류:** {kind}\n\n남은 시간을 선택해주세요.", color=0x2b2d31)
-                await interaction.response.edit_message(embed=embed, view=StatusTimeSelectView(self.bot, self.s_type, kind, "통합"))
-            else:
-                embed = discord.Embed(title=f"{s_title} 제보", description=f"**종류:** {kind}\n\n서버를 선택해주세요.", color=0x2b2d31)
-                await interaction.response.edit_message(embed=embed, view=StatusServerSelectView(self.bot, self.s_type, kind))
+            desc = f"**종류:** {kind}\n"
+            if self.server != "통합":
+                desc += f"**서버:** {self.server}\n"
+            desc += "\n남은 시간을 선택해주세요."
+            embed = discord.Embed(title=f"{s_title} 제보", description=desc, color=0x2b2d31)
+            await interaction.response.edit_message(embed=embed, view=StatusTimeSelectView(self.bot, self.s_type, kind, self.server))
+        return callback
+
+
+# 서버 번호는 로마자(Ⅰ/Ⅱ/Ⅲ)로 표기합니다.
+_ROMAN_NUMBERS = {"1": "Ⅰ", "2": "Ⅱ", "3": "Ⅲ"}
+
+
+class StatusServerNumberSelectView(discord.ui.View):
+    """1단계 두 번째: 지역을 고른 뒤 채널 번호(Ⅰ/Ⅱ/Ⅲ)를 선택 → 2단계(종류 선택)로 이동."""
+
+    def __init__(self, bot: commands.Bot, s_type, region):
+        super().__init__(timeout=120)
+        self.bot, self.s_type, self.region = bot, s_type, region
+        numbers = STATUS_SERVER_NUMBERS.get(region, ["1", "2", "3"])
+        for num in numbers:
+            roman = _ROMAN_NUMBERS.get(num, num)
+            btn = discord.ui.Button(label=f"{region}{roman}", style=discord.ButtonStyle.primary)
+            btn.callback = self._make_callback(f"{region}{roman}")
+            self.add_item(btn)
+
+    def _make_callback(self, server):
+        async def callback(interaction: discord.Interaction):
+            s_title = STATUS_TITLES[self.s_type]
+            embed = discord.Embed(title=f"{s_title} 제보", description=f"**서버:** {server}\n\n종류를 선택해주세요.", color=0x2b2d31)
+            await interaction.response.edit_message(embed=embed, view=StatusKindSelectView(self.bot, self.s_type, server))
+        return callback
+
+
+class StatusServerSelectView(discord.ui.View):
+    """1단계 첫 번째: 지역 선택 (아침의 축복 전용 진입점)."""
+
+    def __init__(self, bot: commands.Bot, s_type):
+        super().__init__(timeout=120)
+        self.bot, self.s_type = bot, s_type
+        for region in STATUS_SERVER_REGIONS:
+            btn = discord.ui.Button(label=region, style=discord.ButtonStyle.primary)
+            btn.callback = self._make_callback(region)
+            self.add_item(btn)
+
+    def _make_callback(self, region):
+        async def callback(interaction: discord.Interaction):
+            s_title = STATUS_TITLES[self.s_type]
+            embed = discord.Embed(title=f"{s_title} 제보", description=f"**지역:** {region}\n\n채널 번호를 선택해주세요.", color=0x2b2d31)
+            await interaction.response.edit_message(embed=embed, view=StatusServerNumberSelectView(self.bot, self.s_type, region))
         return callback
 
 
@@ -247,8 +257,14 @@ class StatusViewPanel(discord.ui.View):
 
     @discord.ui.button(label="위치 제보하기", style=discord.ButtonStyle.primary, custom_id="위치 제보하기")
     async def br(self, i: discord.Interaction, b: discord.ui.Button):
-        embed = discord.Embed(title=f"{self.stitle} 제보", description="종류를 선택해주세요.", color=0x2b2d31)
-        await i.response.send_message(embed=embed, view=StatusKindSelectView(self.bot, self.st), ephemeral=True)
+        if self.st == "blessing":
+            # 아침의 축복: 지역 → 채널번호 → 종류 → 시간 순서로 진행
+            embed = discord.Embed(title=f"{self.stitle} 제보", description="지역을 선택해주세요.", color=0x2b2d31)
+            await i.response.send_message(embed=embed, view=StatusServerSelectView(self.bot, self.st), ephemeral=True)
+        else:
+            # 에다니아: 서버 통합이라 종류 → 시간 순서 그대로 유지
+            embed = discord.Embed(title=f"{self.stitle} 제보", description="종류를 선택해주세요.", color=0x2b2d31)
+            await i.response.send_message(embed=embed, view=StatusKindSelectView(self.bot, self.st), ephemeral=True)
 
     @discord.ui.button(label="위치 현황 보기", style=discord.ButtonStyle.primary, custom_id="status_view_btn")
     async def bf(self, i: discord.Interaction, b: discord.ui.Button):
